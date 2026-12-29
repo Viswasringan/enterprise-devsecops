@@ -1,0 +1,180 @@
+name: Enterprise DevSecOps CI
+
+on:
+  push:
+    branches: ["main"]
+  pull_request:
+    branches: ["main"]
+
+# Least-privilege token permissions
+permissions:
+  contents: read
+  security-events: write  # Required to upload SARIF to GitHub Security tab
+  pull-requests: read
+
+jobs:
+  # ==========================================
+  # 1. UNIT TESTS
+  # ==========================================
+  unit-tests:
+    name: Unit Tests (Pytest)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python 3.14
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.14"
+          cache: "pip"
+          cache-dependency-path: "app/requirements.txt"
+
+      - name: Install dependencies & run tests
+        working-directory: app
+        run: |
+          pip install --upgrade pip
+          pip install -r requirements.txt
+          pytest -v
+
+  # ==========================================
+  # 2. SECRET SCANNING (GITLEAKS)
+  # ==========================================
+  secret-scan:
+    name: Secret Scan (Gitleaks)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0  # Scan full git history
+
+      - name: Run Gitleaks
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+  # ==========================================
+  # 3. SAST (SEMGREP OSS)
+  # ==========================================
+  sast-scan:
+    name: SAST (Semgrep)
+    runs-on: ubuntu-latest
+    container:
+      image: semgrep/semgrep
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run Semgrep SAST
+        run: |
+          semgrep scan \
+            --config p/security-audit \
+            --config p/owasp-top-ten \
+            --config p/python \
+            --sarif \
+            --output semgrep.sarif \
+            --error
+
+      - name: Upload Semgrep SARIF
+        uses: github/codeql-action/upload-sarif@v3
+        if: always()
+        with:
+          sarif_file: semgrep.sarif
+          category: semgrep
+
+  # ==========================================
+  # 4. SCA & SBOM (TRIVY FS)
+  # ==========================================
+  sca-and-sbom:
+    name: SCA & SBOM (Trivy)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Generate CycloneDX SBOM
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: "fs"
+          scan-ref: "./app"
+          format: "cyclonedx"
+          output: "sbom-cyclonedx.json"
+
+      - name: Archive SBOM Artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sbom-cyclonedx
+          path: sbom-cyclonedx.json
+
+      - name: Run Trivy SCA Vulnerability Scan
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          scan-type: "fs"
+          scan-ref: "./app"
+          format: "sarif"
+          output: "trivy-sca.sarif"
+          severity: "CRITICAL,HIGH"
+          exit-code: "1"
+
+      - name: Upload SCA SARIF
+        uses: github/codeql-action/upload-sarif@v3
+        if: always()
+        with:
+          sarif_file: "trivy-sca.sarif"
+          category: trivy-sca
+
+  # ==========================================
+  # 5. IAC & DOCKERFILE SCAN (CHECKOV)
+  # ==========================================
+  iac-scan:
+    name: IaC & Dockerfile Scan (Checkov)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Run Checkov
+        uses: bridgecrewio/checkov-action@v12
+        with:
+          directory: .
+          framework: dockerfile,terraform,kubernetes
+          output_format: sarif
+          output_file_path: checkov-results
+          soft_fail: false
+
+      - name: Upload Checkov SARIF
+        uses: github/codeql-action/upload-sarif@v3
+        if: always()
+        with:
+          sarif_file: checkov-results/results_sarif.sarif
+          category: checkov
+
+  # ==========================================
+  # 6. BUILD & CONTAINER IMAGE SCAN (TRIVY)
+  # ==========================================
+  container-scan:
+    name: Container Build & Scan (Trivy)
+    needs: [unit-tests, secret-scan, sast-scan, sca-and-sbom, iac-scan]
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Build Image Locally (Scan Before Push)
+        uses: docker/build-push-action@v6
+        with:
+          context: ./app
+          load: true
+          tags: devsecops-api:${{ github.sha }}
+
+      - name: Scan Container Image
+        uses: aquasecurity/trivy-action@0.28.0
+        with:
+          image-ref: "devsecops-api:${{ github.sha }}"
+          format: "sarif"
+          output: "trivy-image.sarif"
+          severity: "CRITICAL,HIGH"
+          ignore-unfixed: true
+          exit-code: "1"
+
+      - name: Upload Container SARIF
+        uses: github/codeql-action/upload-sarif@v3
+        if: always()
+        with:
+          sarif_file: "trivy-image.sarif"
+          category: trivy-image
