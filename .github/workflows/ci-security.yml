@@ -20,10 +20,10 @@ jobs:
     name: Unit Tests (Pytest)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Set up Python 3.14
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5
         with:
           python-version: "3.14"
           cache: "pip"
@@ -43,12 +43,12 @@ jobs:
     name: Secret Scan (Gitleaks)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0  # Scan full git history
 
       - name: Run Gitleaks
-        uses: gitleaks/gitleaks-action@v2
+        uses: gitleaks/gitleaks-action@ff98106e4c7b2bc287b24eaf42907196329070c7 # v2
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
@@ -61,7 +61,7 @@ jobs:
     container:
       image: semgrep/semgrep
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Run Semgrep SAST
         run: |
@@ -69,12 +69,11 @@ jobs:
             --config p/security-audit \
             --config p/owasp-top-ten \
             --config p/python \
-            --sarif \
-            --output semgrep.sarif \
+            --sarif-output=semgrep.sarif \
             --error
 
       - name: Upload Semgrep SARIF
-        uses: github/codeql-action/upload-sarif@v3
+        uses: github/codeql-action/upload-sarif@107d1bed955603d0450c957e04541fd3660ec063 # v3
         if: always()
         with:
           sarif_file: semgrep.sarif
@@ -87,7 +86,7 @@ jobs:
     name: SCA & SBOM (Trivy)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Generate CycloneDX SBOM
         uses: aquasecurity/trivy-action@0.28.0
@@ -98,7 +97,7 @@ jobs:
           output: "sbom-cyclonedx.json"
 
       - name: Archive SBOM Artifact
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4
         with:
           name: sbom-cyclonedx
           path: sbom-cyclonedx.json
@@ -114,7 +113,7 @@ jobs:
           exit-code: "1"
 
       - name: Upload SCA SARIF
-        uses: github/codeql-action/upload-sarif@v3
+        uses: github/codeql-action/upload-sarif@107d1bed955603d0450c957e04541fd3660ec063 # v3
         if: always()
         with:
           sarif_file: "trivy-sca.sarif"
@@ -127,10 +126,10 @@ jobs:
     name: IaC & Dockerfile Scan (Checkov)
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Run Checkov
-        uses: bridgecrewio/checkov-action@v12
+        uses: bridgecrewio/checkov-action@fdf85bc60e61da6ec67adebb33609976e3ad7c31 # v12
         with:
           directory: .
           framework: dockerfile,terraform,kubernetes
@@ -139,7 +138,7 @@ jobs:
           soft_fail: false
 
       - name: Upload Checkov SARIF
-        uses: github/codeql-action/upload-sarif@v3
+        uses: github/codeql-action/upload-sarif@107d1bed955603d0450c957e04541fd3660ec063 # v3
         if: always()
         with:
           sarif_file: checkov-results/results_sarif.sarif
@@ -153,10 +152,10 @@ jobs:
     needs: [unit-tests, secret-scan, sast-scan, sca-and-sbom, iac-scan]
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Build Image Locally (Scan Before Push)
-        uses: docker/build-push-action@v6
+        uses: docker/build-push-action@10e90e3645eae34f1e60eeb005ba3a3d33f178e8 # v6
         with:
           context: ./app
           load: true
@@ -173,7 +172,7 @@ jobs:
           exit-code: "1"
 
       - name: Upload Container SARIF
-        uses: github/codeql-action/upload-sarif@v3
+        uses: github/codeql-action/upload-sarif@107d1bed955603d0450c957e04541fd3660ec063 # v3
         if: always()
         with:
           sarif_file: "trivy-image.sarif"
